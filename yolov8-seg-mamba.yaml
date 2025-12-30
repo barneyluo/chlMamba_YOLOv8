@@ -1,0 +1,43 @@
+# YOLOv8.0n-seg Chloroplast Segmentation Configuration (Standard Original Head + chlMamba Backbone)
+nc: 1  # Number of classes: only chloroplast
+names: ["chloroplast"]
+scales:
+  n: [0.33, 0.25, 1024]  # Maintain n-scale lightweight configuration (adapted for small object segmentation)
+  s: [0.33, 0.50, 1024]
+  m: [0.67, 0.75, 768]
+  l: [1.00, 1.00, 512]
+  x: [1.00, 1.25, 512]
+
+# Backbone Network: Strictly aligned with the original YOLOv8.0n structure, only replace C2f with chlMamba in deep layers
+# Core Principle: Keep the output channels of P3/P4/P5 consistent with the original to ensure channel matching of head skip layers
+backbone:
+  - [-1, 1, Conv, [64, 3, 2]]        # 0-P1/2 (Original configuration: 64 channels, stride 2)
+  - [-1, 1, Conv, [128, 3, 2]]       # 1-P2/4 (Original configuration: 128 channels, stride 2)
+  - [-1, 3, C2f, [128, True]]        # 2-Original C2f (Shallow detail features, no replacement)
+  - [-1, 1, Conv, [256, 3, 2]]       # 3-P3/8 (Original configuration: 256 channels, stride 2 → corresponding to head skip P3)
+  - [-1, 6, C2f, [256, True]]        # 4-Original C2f (Middle-layer features, no replacement → head skip layer 4)
+  - [-1, 1, Conv, [512, 3, 2]]       # 5-P4/16 (Original configuration: 512 channels, stride 2)
+  - [-1, 1, chlMamba, [512, 6, True]]  # 6-Replace original C2f with chlMamba (Deep features → head skip layer 6)
+  - [-1, 1, Conv, [1024, 3, 2]]      # 7-P5/32 (Original configuration: 1024 channels, stride 2)
+  - [-1, 1, chlMamba, [1024, 3, True]] # 8-Replace original C2f with chlMamba (Deep features)
+  - [-1, 1, SPPF, [1024, 5]]         # 9-Original SPPF (Spatial Pyramid Pooling Fast → head skip layer 9)
+
+# Head Network: Fully reuse the standard YOLOv8.0n head without any modifications (ensure original compatibility)
+head:
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]  # 10-Upsample by 2x (match P4 scale)
+  - [[-1, 6], 1, Concat, [1]]        # 11-Standard Concat: Upsampled features + backbone layer 6 (P4) → channels 512+512=1024
+  - [-1, 3, C2f, [512]]              # 12-Original C2f (Feature enhancement, 512 channels)
+
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]  # 13-Upsample by 2x (match P3 scale)
+  - [[-1, 4], 1, Concat, [1]]        # 14-Standard Concat: Upsampled features + backbone layer 4 (P3) → channels 256+256=512
+  - [-1, 3, C2f, [256]]              # 15-Original C2f (P3/8-small scale, 256 channels)
+
+  - [-1, 1, Conv, [256, 3, 2]]       # 16-Downsample by 2x (match P4 scale)
+  - [[-1, 12], 1, Concat, [1]]       # 17-Standard Concat: Downsampled features + layer 12 (P4) → channels 256+512=768
+  - [-1, 3, C2f, [512]]              # 18-Original C2f (P4/16-medium scale, 512 channels)
+
+  - [-1, 1, Conv, [512, 3, 2]]       # 19-Downsample by 2x (match P5 scale)
+  - [[-1, 9], 1, Concat, [1]]        # 20-Standard Concat: Downsampled features + backbone layer 9 (P5) → channels 512+1024=1536
+  - [-1, 3, C2f, [1024]]             # 21-Original C2f (P5/32-large scale, 1024 channels)
+
+  - [[15, 18, 21], 1, Segment, [nc, 32, 256]]  # 22-Original segmentation head: Input P3/P4/P5 multi-scale features

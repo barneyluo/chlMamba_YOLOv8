@@ -1,0 +1,6 @@
+nc: 1
+names: ["chloroplast"]
+train: dataset/chloroplast/rice/train/image
+val: dataset/chloroplast/rice/test/image
+img_formats: [jpg, jpeg, png, bmp]
+mask_formats: [txt]
